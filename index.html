@@ -85,7 +85,7 @@ h1,h3{text-shadow:none}h3{color:var(--accent)}
 <dialog id="dlg"><form id="form"></form></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <script>
-const VERSION='1.3.0', KEY='partyplaner-v1';
+const VERSION='1.4.0', KEY='partyplaner-v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -325,7 +325,30 @@ $('#main').onclick=e=>{
 };
 render();
 navigator.storage?.persist?.();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
+
+/* Update-Prüfung bei jedem Öffnen: version.json kommt immer aus dem Netz */
+const newer=(a,b)=>a.localeCompare(b,undefined,{numeric:true})>0;
+let checking=false;
+async function checkUpdate(){
+  if(checking||!navigator.onLine||$('#dlg').open)return;
+  checking=true;
+  try{
+    const {version}=await (await fetch('version.json?t='+Date.now(),{cache:'no-store'})).json();
+    if(!newer(String(version),VERSION))return;
+    /* Hard Refresh: alle Dateien am Browser-Cache vorbei neu holen */
+    const files=['./','index.html','manifest.json','sw.js','icon-192.png','icon-512.png','apple-touch-icon.png'];
+    const res=await Promise.all(files.map(f=>fetch(f,{cache:'reload'})));
+    /* erst neu laden, wenn GitHub wirklich schon die neue index.html ausliefert (verhindert Endlosschleife) */
+    if(!res.every(r=>r.ok)||!(await res[1].text()).includes(`VERSION='${version}'`))return;
+    if($('#dlg').open)return;
+    for(const k of await caches.keys())if(k.startsWith('partyplaner-'))await caches.delete(k);
+    await (await navigator.serviceWorker?.getRegistration())?.unregister();
+    location.reload();
+  }catch(e){}finally{checking=false}
+}
+checkUpdate();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 </script>
 </body>
 </html>
