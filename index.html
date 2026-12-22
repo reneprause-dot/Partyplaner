@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2a7b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Partyplaner">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Partyplaner</title>
+<style>
+:root{--bg:#f6f3fa;--card:#fff;--text:#21182e;--muted:#6d6379;--line:#e3ddea;--accent:#4b2a7b;--on:#fff;--hot:#d9366f;--ok:#177a4b}
+@media (prefers-color-scheme:dark){:root{--bg:#15111c;--card:#201a2a;--text:#f0ecf5;--muted:#a69db3;--line:#362e43;--accent:#b594e8;--on:#1b1029;--hot:#ff6b9c;--ok:#5fd39a}}
+*{box-sizing:border-box}
+html{font-size:100%;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.45 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(.6rem + env(safe-area-inset-top)) .9rem .6rem}
+.bar{display:flex;align-items:center;gap:.5rem;max-width:44rem;margin:auto}
+h1{font-size:1.25rem;margin:0;flex:1;min-width:0}
+main{max-width:44rem;margin:auto;padding:.9rem .9rem calc(6rem + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;font-size:max(1rem,16px);color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:.7rem;min-height:2.75rem;padding:.4rem .85rem}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+button.danger{color:var(--hot)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:.9rem;padding:.8rem .9rem;margin-bottom:.6rem}
+.row{display:flex;gap:.7rem;align-items:flex-start}
+.grow{flex:1;min-width:0;cursor:pointer}
+.title{font-weight:600}
+.muted{color:var(--muted);font-size:.9rem}
+.note{color:var(--muted);font-size:.9rem;white-space:pre-wrap}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem;margin-bottom:.8rem}
+.sum div{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.55rem .7rem}
+.sum b{display:block;font-size:1.2rem;font-variant-numeric:tabular-nums}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-bottom:.8rem}
+.tabs button[aria-selected=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0}
+.chip{font-size:.9rem;min-height:2.4rem}
+.zugesagt{color:var(--ok);border-color:var(--ok)}.abgesagt{color:var(--hot);border-color:var(--hot)}
+input[type=checkbox]{width:1.6rem;height:1.6rem;margin:.1rem 0 0;accent-color:var(--accent);flex:none}
+.done .title{text-decoration:line-through;color:var(--muted)}
+.price{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fab{position:fixed;right:max(1rem,calc((100vw - 44rem)/2));bottom:calc(1rem + env(safe-area-inset-bottom));box-shadow:0 4px 14px #0004;border-radius:2rem;padding:.7rem 1.2rem}
+.empty{text-align:center;color:var(--muted);padding:2.5rem 1rem}
+.ver{text-align:center;color:var(--muted);font-size:.8rem;margin-top:1.5rem}
+dialog{border:1px solid var(--line);border-radius:1rem;background:var(--card);color:var(--text);width:min(32rem,94vw);max-height:90dvh;overflow:auto;padding:1rem}
+dialog::backdrop{background:#0008}
+dialog h2{margin:0 0 .6rem;font-size:1.15rem}
+label{display:block;font-size:.9rem;color:var(--muted);margin-bottom:.6rem}
+label input,label select,label textarea{display:block;width:100%;margin-top:.2rem;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:.6rem;min-height:2.75rem;padding:.45rem .6rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.dlgbtn{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
+.dlgbtn .danger{margin-right:auto}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<button id="back" hidden aria-label="Zurück">‹</button>
+<h1 id="head">Partyplaner</h1>
+<button id="smaller" aria-label="Schrift kleiner">A−</button>
+<button id="bigger" aria-label="Schrift größer">A+</button>
+</div></header>
+<main id="main"></main>
+<button class="primary fab" id="add"></button>
+<dialog id="dlg"><form id="form"></form></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script>
+const VERSION='1.0.0', KEY='partyplaner-v1';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const de=n=>n.toLocaleString('de-DE',{maximumFractionDigits:3,useGrouping:false});
+const num=s=>{s=String(s).trim().replace(/\s|€/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const n=Number(s);return isFinite(n)&&n>0?n:0};
+let data={parties:[],zoom:100};
+try{data={...data,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
+let current=null, tab='guests';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Speichern fehlgeschlagen. Bitte ein Backup exportieren.')}};
+const party=()=>data.parties.find(p=>p.id===current);
+const total=items=>items.reduce((a,i)=>a+Math.round(i.qty*i.price*100)/100,0);
+const persons=(g,status)=>g.filter(x=>!status||x.status===status).reduce((a,x)=>a+1+(x.plus||0),0);
+const date=d=>d?new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}):'';
+const meta=p=>[date(p.date),p.time&&p.time+' Uhr',p.place].filter(Boolean).join(' · ');
+const zoom=()=>document.documentElement.style.fontSize=data.zoom+'%';
+
+function render(){
+  zoom();
+  const p=party(), m=$('#main');
+  $('#back').hidden=!p;
+  $('#head').textContent=p?p.name:'Partyplaner';
+  $('#add').textContent=!p?'+ Neue Party':tab==='guests'?'+ Gast':'+ Artikel';
+  if(!p){
+    const list=[...data.parties].sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
+    m.innerHTML=(list.length?list.map(x=>`<div class="card"><div class="row"><div class="grow" data-open="${x.id}">
+      <div class="title">${esc(x.name)}</div><div class="muted">${esc(meta(x))}</div>
+      <div class="muted">${persons(x.guests,'zugesagt')} Zusagen · ${eur(total(x.items))}</div></div><span>›</span></div></div>`).join('')
+      :'<div class="empty">Noch keine Party geplant.<br>Tippe auf „+ Neue Party“.</div>')
+      +`<div class="actions"><button data-act="export">Backup speichern</button><button data-act="import">Backup laden</button></div><div class="ver">Version ${VERSION}</div>`;
+    return;
+  }
+  let h=`<div class="card"><div class="muted">${esc(meta(p))||'Kein Termin eingetragen'}</div>${p.note?`<div class="note">${esc(p.note)}</div>`:''}
+  <div class="actions"><button class="chip" data-act="editParty">Party bearbeiten</button><button class="chip" data-act="copyParty">Als Vorlage kopieren</button><button class="chip" data-act="share">Liste teilen</button></div></div>
+  <div class="tabs" role="tablist"><button role="tab" data-tab="guests" aria-selected="${tab==='guests'}">Gäste (${persons(p.guests)})</button><button role="tab" data-tab="items" aria-selected="${tab==='items'}">Einkauf (${p.items.length})</button></div>`;
+  if(tab==='guests'){
+    h+=`<div class="sum"><div>Zugesagt<b>${persons(p.guests,'zugesagt')}</b></div><div>Offen<b>${persons(p.guests,'offen')}</b></div><div>Abgesagt<b>${persons(p.guests,'abgesagt')}</b></div></div>`;
+    h+=p.guests.map(g=>`<div class="card"><div class="row"><div class="grow" data-edit="${g.id}"><div class="title">${esc(g.name)}${g.plus?` +${g.plus}`:''}</div>${g.note?`<div class="note">${esc(g.note)}</div>`:''}</div>
+      <button class="chip ${g.status}" data-status="${g.id}">${g.status}</button></div></div>`).join('')||'<div class="empty">Noch keine Gäste.</div>';
+  }else{
+    const all=total(p.items), open=total(p.items.filter(i=>!i.done)), yes=persons(p.guests,'zugesagt');
+    h+=`<div class="sum"><div>Gesamt<b>${eur(all)}</b></div><div>Noch offen<b>${eur(open)}</b></div><div>Pro Zusage<b>${yes?eur(all/yes):'–'}</b></div>${p.budget?`<div>${p.budget>=all?'Budget übrig':'Über Budget'}<b style="color:var(--${p.budget>=all?'ok':'hot'})">${eur(Math.abs(p.budget-all))}</b></div>`:''}</div>`;
+    h+=[...p.items].sort((a,b)=>a.done-b.done).map(i=>`<div class="card ${i.done?'done':''}"><div class="row"><input type="checkbox" data-done="${i.id}" ${i.done?'checked':''} aria-label="gekauft">
+      <div class="grow" data-edit="${i.id}"><div class="title">${esc(i.name)}</div><div class="muted">${de(i.qty)} ${esc(i.unit)} × ${eur(i.price)}</div>${i.note?`<div class="note">${esc(i.note)}</div>`:''}</div>
+      <span class="price">${eur(i.qty*i.price)}</span></div></div>`).join('')||'<div class="empty">Die Einkaufsliste ist leer.</div>';
+  }
+  m.innerHTML=h;
+}
+
+/* Dialog: fields = [name,label,type,value,attrs] */
+function ask(title,fields,onSave,onDelete){
+  const f=$('#form'), d=$('#dlg');
+  const one=([n,l,t,v,a=''])=>`<label>${l}${t==='area'?`<textarea name="${n}" rows="3">${esc(v)}</textarea>`
+    :t==='select'?`<select name="${n}">${a.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`
+    :`<input name="${n}" type="${t}" value="${esc(v)}" ${a}>`}</label>`;
+  f.innerHTML=`<h2>${title}</h2>${fields.map(x=>Array.isArray(x[0])?`<div class="two">${x.map(one).join('')}</div>`:one(x)).join('')}
+    <div class="dlgbtn">${onDelete?'<button type="button" class="danger" id="del">Löschen</button>':''}<button type="button" id="cancel">Abbrechen</button><button class="primary">Speichern</button></div>`;
+  $('#cancel').onclick=()=>d.close();
+  if(onDelete)$('#del').onclick=()=>{if(confirm('Wirklich löschen?')){onDelete();d.close();save();render()}};
+  f.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));v.name=v.name.trim();
+    if(!v.name){f.elements.name.value='';f.reportValidity();return}
+    onSave(v);d.close();save();render()};
+  d.showModal();
+}
+function editParty(p){
+  ask(p?'Party bearbeiten':'Neue Party',[
+    ['name','Name der Party','text',p?.name||'','required'],
+    [['date','Datum','date',p?.date||''],['time','Uhrzeit','time',p?.time||'']],
+    ['place','Ort','text',p?.place||''],
+    ['budget','Budget in € (optional)','text',p?.budget?de(p.budget):'','inputmode="decimal"'],
+    ['note','Notizen (optional)','area',p?.note||'']
+  ],v=>{v.budget=num(v.budget);
+    if(p)Object.assign(p,v);else{const n={id:uid(),...v,guests:[],items:[]};data.parties.push(n);current=n.id;tab='guests';scrollTo(0,0)}},
+  p&&(()=>{data.parties=data.parties.filter(x=>x!==p);current=null}));
+}
+function editGuest(g){
+  const list=party().guests;
+  ask(g?'Gast bearbeiten':'Neuer Gast',[
+    ['name','Name','text',g?.name||'','required'],
+    [['plus','Begleitpersonen','number',g?.plus||0,'min="0" step="1" inputmode="numeric"'],['status','Status','select',g?.status||'offen',['offen','zugesagt','abgesagt']]],
+    ['note','Notiz (optional)','area',g?.note||'']
+  ],v=>{v.plus=Math.max(0,parseInt(v.plus)||0);g?Object.assign(g,v):list.push({id:uid(),...v})},
+  g&&(()=>list.splice(list.indexOf(g),1)));
+}
+function editItem(i){
+  const list=party().items;
+  ask(i?'Artikel bearbeiten':'Neuer Artikel',[
+    ['name','Artikel','text',i?.name||'','required'],
+    [['qty','Menge','text',i?de(i.qty):'1','inputmode="decimal"'],['unit','Einheit','select',i?.unit||'Stück',['Stück','Pack','Flasche','Kasten','Dose','Beutel','kg','g','l','ml']]],
+    ['price','Einkaufspreis je Einheit in €','text',i?.price?de(i.price):'','inputmode="decimal" placeholder="0,00"'],
+    ['note','Notiz (optional)','area',i?.note||'']
+  ],v=>{v.qty=num(v.qty);v.price=num(v.price);i?Object.assign(i,v):list.push({id:uid(),done:false,...v})},
+  i&&(()=>list.splice(list.indexOf(i),1)));
+}
+async function share(){
+  const p=party();
+  const lines=tab==='guests'
+    ?p.guests.map(g=>`• ${g.name}${g.plus?' +'+g.plus:''} (${g.status})`)
+    :p.items.map(i=>`${i.done?'✓':'☐'} ${de(i.qty)} ${i.unit} ${i.name}${i.note?' – '+i.note:''}`);
+  const text=`${p.name} – ${tab==='guests'?'Gästeliste':'Einkaufsliste'}\n${lines.join('\n')}`;
+  try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);alert('In die Zwischenablage kopiert.')}}catch(e){}
+}
+function exportData(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download='partyplaner-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+$('#file').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+    const d=JSON.parse(await file.text());
+    const ok=Array.isArray(d.parties)&&d.parties.every(p=>p.id&&p.name&&Array.isArray(p.guests)&&Array.isArray(p.items));
+    if(!ok)throw 0;
+    if(!confirm('Alle aktuellen Partys durch das Backup ersetzen?'))return;
+    /* ids and enums end up in HTML attributes: regenerate / restrict them */
+    d.parties.forEach(p=>{p.id=uid();p.budget=+p.budget||0;
+      p.guests.forEach(g=>{g.id=uid();g.plus=parseInt(g.plus)||0;if(!['offen','zugesagt','abgesagt'].includes(g.status))g.status='offen'});
+      p.items.forEach(i=>{i.id=uid();i.qty=+i.qty||0;i.price=+i.price||0;i.done=!!i.done})});
+    data.parties=d.parties;current=null;save();render();
+  }catch(err){alert('Diese Datei ist kein gültiges Partyplaner-Backup.')}
+};
+$('#add').onclick=()=>!current?editParty():tab==='guests'?editGuest():editItem();
+$('#back').onclick=()=>{current=null;render();scrollTo(0,0)};
+$('#smaller').onclick=()=>{data.zoom=Math.max(80,data.zoom-10);save();zoom()};
+$('#bigger').onclick=()=>{data.zoom=Math.min(160,data.zoom+10);save();zoom()};
+$('#main').onclick=e=>{
+  const t=e.target.closest('[data-open],[data-edit],[data-status],[data-done],[data-tab],[data-act]');if(!t)return;
+  const d=t.dataset,p=party();
+  if(d.open){current=d.open;tab='guests';render();scrollTo(0,0)}
+  else if(d.tab){tab=d.tab;render()}
+  else if(d.edit){tab==='guests'?editGuest(p.guests.find(g=>g.id===d.edit)):editItem(p.items.find(i=>i.id===d.edit))}
+  else if(d.status){const g=p.guests.find(x=>x.id===d.status);g.status={offen:'zugesagt',zugesagt:'abgesagt',abgesagt:'offen'}[g.status];save();render()}
+  else if(d.done){p.items.find(x=>x.id===d.done).done=t.checked;save();render()}
+  else if(d.act==='editParty')editParty(p);
+  else if(d.act==='copyParty'){const c=structuredClone(p);Object.assign(c,{id:uid(),name:p.name+' (Kopie)',date:''});
+    c.guests.forEach(g=>g.status='offen');c.items.forEach(i=>i.done=false);data.parties.push(c);save();current=c.id;render();editParty(c)}
+  else if(d.act==='share')share();
+  else if(d.act==='export')exportData();
+  else if(d.act==='import')$('#file').click();
+};
+render();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
