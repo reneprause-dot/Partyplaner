@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4b2a7b">
+<meta name="theme-color" content="#7b2ff7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Partyplaner">
 <link rel="manifest" href="manifest.json">
@@ -32,7 +32,7 @@ button.danger{color:var(--hot)}
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem;margin-bottom:.8rem}
 .sum div{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.55rem .7rem}
 .sum b{display:block;font-size:1.2rem;font-variant-numeric:tabular-nums}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-bottom:.8rem}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem;margin-bottom:.8rem}
 .tabs button[aria-selected=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0}
 .chip{font-size:.9rem;min-height:2.4rem}
@@ -51,6 +51,22 @@ label input,label select,label textarea{display:block;width:100%;margin-top:.2re
 .two{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
 .dlgbtn{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
 .dlgbtn .danger{margin-right:auto}
+/* Farben */
+:root{--bg:#fff6fb;--line:#f0d9ee;--accent:#7b2ff7;--on:#fff;--hot:#c4155f;--ok:#087a53;--grad:linear-gradient(120deg,#7b2ff7,#d6247f 60%,#d9480f)}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1026;--card:#261a36;--line:#46315f;--accent:#c39bff;--on:#1b1029;--hot:#ff7aad;--ok:#4fe0a6;--grad:linear-gradient(120deg,#5b21b6,#a21c62 60%,#a83a0c)}}
+header{background:var(--grad);border:0;color:#fff}
+header button{background:#fff3;border-color:#fff6;color:#fff;font-weight:600}
+button.primary,.tabs button[aria-selected=true]{background:var(--grad);border:0;color:#fff}
+.tabs button{font-weight:600}
+.c0{--c:#8b3cf7}.c1{--c:#e8308a}.c2{--c:#f2711c}.c3{--c:#0fa3a3}.c4{--c:#2f7df6}
+.card[class*=" c"]{border-left:.45rem solid var(--c);background:color-mix(in srgb,var(--c) 10%,var(--card))}
+.sum div{background:color-mix(in srgb,var(--c) 18%,var(--card));border-color:var(--c)}
+.sum div:nth-child(1){--c:#8b3cf7}.sum div:nth-child(2){--c:#f2711c}.sum div:nth-child(3){--c:#0fa3a3}.sum div:nth-child(4){--c:#e8308a}
+.chip{border-color:var(--accent)}.chip.zugesagt{background:#087a53;border-color:#087a53;color:#fff}.chip.abgesagt{background:#c4155f;border-color:#c4155f;color:#fff}.chip.offen{background:#ffc94a;border-color:#ffc94a;color:#3a2600}
+.tabs button{padding:.4rem .2rem}
+h3{display:flex;justify-content:space-between;gap:.5rem;font-size:1rem;margin:1rem .2rem .4rem}
+.sum div:nth-child(5){--c:#2f7df6}.sum div:nth-child(6){--c:#8b3cf7}
+.check{display:flex;gap:.6rem;align-items:center;color:var(--text);font-size:1rem}
 </style>
 </head>
 <body>
@@ -65,7 +81,7 @@ label input,label select,label textarea{display:block;width:100%;margin-top:.2re
 <dialog id="dlg"><form id="form"></form></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <script>
-const VERSION='1.0.0', KEY='partyplaner-v1';
+const VERSION='1.2.0', KEY='partyplaner-v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -76,8 +92,13 @@ let data={parties:[],zoom:100};
 try{data={...data,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 let current=null, tab='guests';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Speichern fehlgeschlagen. Bitte ein Backup exportieren.')}};
-const party=()=>data.parties.find(p=>p.id===current);
-const total=items=>items.reduce((a,i)=>a+Math.round(i.qty*i.price*100)/100,0);
+const color=id=>'c'+[...id].reduce((a,c)=>a+c.charCodeAt(0),0)%5;
+const CATS=['Getränke','Essen','Deko','Sonstiges'];
+const cat=i=>CATS.includes(i.cat)?i.cat:'Sonstiges';
+const eff=i=>i.actual??i.price;
+const sumBy=(items,price)=>items.reduce((a,i)=>a+Math.round(i.qty*price(i)*100)/100,0);
+const party=()=>{const p=data.parties.find(p=>p.id===current);if(p)p.tasks??=[];return p};
+const total=items=>sumBy(items,eff);
 const persons=(g,status)=>g.filter(x=>!status||x.status===status).reduce((a,x)=>a+1+(x.plus||0),0);
 const date=d=>d?new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}):'';
 const meta=p=>[date(p.date),p.time&&p.time+' Uhr',p.place].filter(Boolean).join(' · ');
@@ -88,10 +109,10 @@ function render(){
   const p=party(), m=$('#main');
   $('#back').hidden=!p;
   $('#head').textContent=p?p.name:'Partyplaner';
-  $('#add').textContent=!p?'+ Neue Party':tab==='guests'?'+ Gast':'+ Artikel';
+  $('#add').textContent=!p?'+ Neue Party':{guests:'+ Gast',items:'+ Artikel',tasks:'+ Aufgabe'}[tab];
   if(!p){
     const list=[...data.parties].sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
-    m.innerHTML=(list.length?list.map(x=>`<div class="card"><div class="row"><div class="grow" data-open="${x.id}">
+    m.innerHTML=(list.length?list.map(x=>`<div class="card ${color(x.id)}"><div class="row"><div class="grow" data-open="${x.id}">
       <div class="title">${esc(x.name)}</div><div class="muted">${esc(meta(x))}</div>
       <div class="muted">${persons(x.guests,'zugesagt')} Zusagen · ${eur(total(x.items))}</div></div><span>›</span></div></div>`).join('')
       :'<div class="empty">Noch keine Party geplant.<br>Tippe auf „+ Neue Party“.</div>')
@@ -99,18 +120,25 @@ function render(){
     return;
   }
   let h=`<div class="card"><div class="muted">${esc(meta(p))||'Kein Termin eingetragen'}</div>${p.note?`<div class="note">${esc(p.note)}</div>`:''}
-  <div class="actions"><button class="chip" data-act="editParty">Party bearbeiten</button><button class="chip" data-act="copyParty">Als Vorlage kopieren</button><button class="chip" data-act="share">Liste teilen</button></div></div>
-  <div class="tabs" role="tablist"><button role="tab" data-tab="guests" aria-selected="${tab==='guests'}">Gäste (${persons(p.guests)})</button><button role="tab" data-tab="items" aria-selected="${tab==='items'}">Einkauf (${p.items.length})</button></div>`;
+  <div class="actions"><button class="chip" data-act="editParty">Party bearbeiten</button><button class="chip" data-act="copyParty">Als Vorlage kopieren</button><button class="chip" data-act="share">Liste teilen</button><button class="chip" data-act="invite">Einladung</button></div></div>
+  <div class="tabs" role="tablist"><button role="tab" data-tab="guests" aria-selected="${tab==='guests'}">Gäste (${persons(p.guests)})</button><button role="tab" data-tab="items" aria-selected="${tab==='items'}">Einkauf (${p.items.length})</button><button role="tab" data-tab="tasks" aria-selected="${tab==='tasks'}">Aufgaben (${p.tasks.filter(t=>!t.done).length})</button></div>`;
   if(tab==='guests'){
     h+=`<div class="sum"><div>Zugesagt<b>${persons(p.guests,'zugesagt')}</b></div><div>Offen<b>${persons(p.guests,'offen')}</b></div><div>Abgesagt<b>${persons(p.guests,'abgesagt')}</b></div></div>`;
-    h+=p.guests.map(g=>`<div class="card"><div class="row"><div class="grow" data-edit="${g.id}"><div class="title">${esc(g.name)}${g.plus?` +${g.plus}`:''}</div>${g.note?`<div class="note">${esc(g.note)}</div>`:''}</div>
+    h+=p.guests.map(g=>`<div class="card ${color(g.id)}"><div class="row"><div class="grow" data-edit="${g.id}"><div class="title">${esc(g.name)}${g.plus?` +${g.plus}`:''}</div>${g.note?`<div class="note">${esc(g.note)}</div>`:''}</div>
       <button class="chip ${g.status}" data-status="${g.id}">${g.status}</button></div></div>`).join('')||'<div class="empty">Noch keine Gäste.</div>';
+  }else if(tab==='items'){
+    const all=total(p.items), plan=sumBy(p.items,i=>i.price), open=total(p.items.filter(i=>!i.done)), yes=persons(p.guests,'zugesagt');
+    const bought=p.items.filter(i=>i.actual!=null&&i.price>0), diff=sumBy(bought,i=>i.actual)-sumBy(bought,i=>i.price);
+    const tile=(l,v,c)=>`<div>${l}<b${c?` style="color:var(--${c})"`:''}>${v}</b></div>`;
+    h+=`<div class="sum">${tile('Geplant',eur(plan))}${tile('Voraussichtlich',eur(all))}${tile('Noch offen',eur(open))}${tile('Abweichung',bought.length?(diff>0.004?'+':'')+eur(Math.abs(diff)<0.005?0:diff):'–',diff>0.004?'hot':'')}${tile('Pro Zusage',yes?eur(all/yes):'–')}${p.budget?tile(p.budget>=all?'Budget übrig':'Über Budget',eur(Math.abs(p.budget-all)),p.budget>=all?'ok':'hot'):''}</div>`;
+    h+=`<div class="actions"><button class="chip" data-act="suggest">Mengenvorschlag</button></div>`;
+    h+=CATS.map(c=>{const l=p.items.filter(i=>cat(i)===c).sort((a,b)=>a.done-b.done);if(!l.length)return'';
+      return `<h3><span>${c}</span><span>${eur(total(l))}</span></h3>`+l.map(i=>`<div class="card ${color(i.id)} ${i.done?'done':''}"><div class="row"><input type="checkbox" data-done="${i.id}" ${i.done?'checked':''} aria-label="gekauft">
+      <div class="grow" data-edit="${i.id}"><div class="title">${esc(i.name)}</div><div class="muted">${de(i.qty)} ${esc(i.unit)} × ${eur(eff(i))}${i.actual!=null?` (geplant ${eur(i.price)})`:''}</div>${i.note?`<div class="note">${esc(i.note)}</div>`:''}</div>
+      <span class="price">${eur(i.qty*eff(i))}</span></div></div>`).join('')}).join('')||'<div class="empty">Die Einkaufsliste ist leer.</div>';
   }else{
-    const all=total(p.items), open=total(p.items.filter(i=>!i.done)), yes=persons(p.guests,'zugesagt');
-    h+=`<div class="sum"><div>Gesamt<b>${eur(all)}</b></div><div>Noch offen<b>${eur(open)}</b></div><div>Pro Zusage<b>${yes?eur(all/yes):'–'}</b></div>${p.budget?`<div>${p.budget>=all?'Budget übrig':'Über Budget'}<b style="color:var(--${p.budget>=all?'ok':'hot'})">${eur(Math.abs(p.budget-all))}</b></div>`:''}</div>`;
-    h+=[...p.items].sort((a,b)=>a.done-b.done).map(i=>`<div class="card ${i.done?'done':''}"><div class="row"><input type="checkbox" data-done="${i.id}" ${i.done?'checked':''} aria-label="gekauft">
-      <div class="grow" data-edit="${i.id}"><div class="title">${esc(i.name)}</div><div class="muted">${de(i.qty)} ${esc(i.unit)} × ${eur(i.price)}</div>${i.note?`<div class="note">${esc(i.note)}</div>`:''}</div>
-      <span class="price">${eur(i.qty*i.price)}</span></div></div>`).join('')||'<div class="empty">Die Einkaufsliste ist leer.</div>';
+    h+=[...p.tasks].sort((a,b)=>a.done-b.done).map(t=>`<div class="card ${color(t.id)} ${t.done?'done':''}"><div class="row"><input type="checkbox" data-done="${t.id}" ${t.done?'checked':''} aria-label="erledigt">
+      <div class="grow" data-edit="${t.id}"><div class="title">${esc(t.name)}</div><div class="muted">${t.who?'Übernimmt: '+esc(t.who):'Noch niemand zugeteilt'}</div>${t.note?`<div class="note">${esc(t.note)}</div>`:''}</div></div></div>`).join('')||'<div class="empty">Noch keine Aufgaben.<br>Trage ein, wer was erledigt oder mitbringt.</div>';
   }
   m.innerHTML=h;
 }
@@ -138,7 +166,7 @@ function editParty(p){
     ['budget','Budget in € (optional)','text',p?.budget?de(p.budget):'','inputmode="decimal"'],
     ['note','Notizen (optional)','area',p?.note||'']
   ],v=>{v.budget=num(v.budget);
-    if(p)Object.assign(p,v);else{const n={id:uid(),...v,guests:[],items:[]};data.parties.push(n);current=n.id;tab='guests';scrollTo(0,0)}},
+    if(p)Object.assign(p,v);else{const n={id:uid(),...v,guests:[],items:[],tasks:[]};data.parties.push(n);current=n.id;tab='guests';scrollTo(0,0)}},
   p&&(()=>{data.parties=data.parties.filter(x=>x!==p);current=null}));
 }
 function editGuest(g){
@@ -154,19 +182,62 @@ function editItem(i){
   const list=party().items;
   ask(i?'Artikel bearbeiten':'Neuer Artikel',[
     ['name','Artikel','text',i?.name||'','required'],
+    ['cat','Kategorie','select',i?cat(i):'Getränke',CATS],
     [['qty','Menge','text',i?de(i.qty):'1','inputmode="decimal"'],['unit','Einheit','select',i?.unit||'Stück',['Stück','Pack','Flasche','Kasten','Dose','Beutel','kg','g','l','ml']]],
-    ['price','Einkaufspreis je Einheit in €','text',i?.price?de(i.price):'','inputmode="decimal" placeholder="0,00"'],
+    [['price','Geplant je Einheit €','text',i?.price?de(i.price):'','inputmode="decimal" placeholder="0,00"'],['actual','Bezahlt je Einheit €','text',i?.actual!=null?de(i.actual):'','inputmode="decimal" placeholder="nach Einkauf"']],
     ['note','Notiz (optional)','area',i?.note||'']
-  ],v=>{v.qty=num(v.qty);v.price=num(v.price);i?Object.assign(i,v):list.push({id:uid(),done:false,...v})},
+  ],v=>{v.qty=num(v.qty);v.price=num(v.price);v.actual=v.actual.trim()?num(v.actual):null;i?Object.assign(i,v):list.push({id:uid(),done:false,...v})},
   i&&(()=>list.splice(list.indexOf(i),1)));
+}
+function editTask(t){
+  const p=party(), list=p.tasks;
+  ask(t?'Aufgabe bearbeiten':'Neue Aufgabe',[
+    ['name','Aufgabe oder Mitbringsel','text',t?.name||'','required'],
+    ['who','Wer übernimmt das?','text',t?.who||'','list="names" autocomplete="off"'],
+    ['note','Notiz (optional)','area',t?.note||'']
+  ],v=>{t?Object.assign(t,v):list.push({id:uid(),done:false,...v})},
+  t&&(()=>list.splice(list.indexOf(t),1)));
+  $('#form').insertAdjacentHTML('beforeend',`<datalist id="names">${p.guests.map(g=>`<option value="${esc(g.name)}">`).join('')}</datalist>`);
+}
+/* Richtwerte je Person für einen Abend */
+const RULES=[['Wasser & Softdrinks','Getränke',1,'l'],['Bier','Getränke',.8,'l'],['Wein & Sekt','Getränke',.25,'l'],
+  ['Hauptgericht / Grillgut','Essen',.25,'kg'],['Salate & Beilagen','Essen',.2,'kg'],['Brot','Essen',.1,'kg'],['Knabberzeug','Essen',.05,'kg'],
+  ['Eiswürfel','Sonstiges',.3,'kg'],['Becher','Sonstiges',3,'Stück'],['Servietten','Deko',3,'Stück']];
+function suggest(){
+  const p=party(), f=$('#form'), d=$('#dlg'), yes=persons(p.guests,'zugesagt'), maybe=persons(p.guests,'offen');
+  const has=n=>p.items.some(i=>i.name.toLowerCase()===n.toLowerCase());
+  const amount=(r,n)=>Math.ceil(r[2]*n*2-1e-9)/2;
+  f.innerHTML=`<h2>Mengenvorschlag</h2><label>Personen<input name="n" type="number" min="1" inputmode="numeric" value="${yes+maybe||10}"></label>
+    <div class="muted">${yes} zugesagt, ${maybe} offen. Grobe Richtwerte für einen Abend, bitte anpassen.</div>
+    ${RULES.map((r,k)=>`<label class="check"><input type="checkbox" name="r" value="${k}" ${has(r[0])?'disabled':'checked'}><span>${r[0]}: <b data-k="${k}"></b>${has(r[0])?' (schon in der Liste)':''}</span></label>`).join('')}
+    <div class="dlgbtn"><button type="button" id="cancel">Abbrechen</button><button class="primary">Übernehmen</button></div>`;
+  const n=()=>Math.max(0,parseInt(f.elements.n.value)||0);
+  const upd=()=>f.querySelectorAll('[data-k]').forEach(b=>{const r=RULES[b.dataset.k];b.textContent=de(amount(r,n()))+' '+r[3]});
+  f.elements.n.oninput=upd;upd();
+  $('#cancel').onclick=()=>d.close();
+  f.onsubmit=e=>{e.preventDefault();if(!n())return;
+    f.querySelectorAll('[name=r]:checked').forEach(c=>{const r=RULES[c.value];p.items.push({id:uid(),done:false,name:r[0],cat:r[1],qty:amount(r,n()),unit:r[3],price:0,actual:null,note:''})});
+    d.close();save();render()};
+  d.showModal();
+}
+async function send(text){
+  try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);alert('In die Zwischenablage kopiert.')}}catch(e){}
+}
+function invite(){
+  const p=party(), f=$('#form'), d=$('#dlg');
+  const text=['🎉 Einladung: '+p.name,'',p.date&&'📅 '+date(p.date),p.time&&'🕒 '+p.time+' Uhr',p.place&&'📍 '+p.place,' ','Ich freue mich, wenn du dabei bist! Bitte gib mir kurz Bescheid.'].filter((x,k)=>k===1||x).join('\n');
+  f.innerHTML=`<h2>Einladung</h2><label>Text (vor dem Teilen anpassbar)<textarea name="t" rows="10">${esc(text)}</textarea></label>
+    <div class="dlgbtn"><button type="button" id="cancel">Abbrechen</button><button class="primary">Teilen</button></div>`;
+  $('#cancel').onclick=()=>d.close();
+  f.onsubmit=e=>{e.preventDefault();const t=f.elements.t.value;d.close();send(t)};
+  d.showModal();
 }
 async function share(){
   const p=party();
-  const lines=tab==='guests'
-    ?p.guests.map(g=>`• ${g.name}${g.plus?' +'+g.plus:''} (${g.status})`)
-    :p.items.map(i=>`${i.done?'✓':'☐'} ${de(i.qty)} ${i.unit} ${i.name}${i.note?' – '+i.note:''}`);
-  const text=`${p.name} – ${tab==='guests'?'Gästeliste':'Einkaufsliste'}\n${lines.join('\n')}`;
-  try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);alert('In die Zwischenablage kopiert.')}}catch(e){}
+  const [title,lines]=tab==='guests'?['Gästeliste',p.guests.map(g=>`• ${g.name}${g.plus?' +'+g.plus:''} (${g.status})`)]
+    :tab==='tasks'?['Aufgaben',p.tasks.map(t=>`${t.done?'✓':'☐'} ${t.name}${t.who?' – '+t.who:''}`)]
+    :['Einkaufsliste',CATS.flatMap(c=>{const l=p.items.filter(i=>cat(i)===c);return l.length?['',c+':',...l.map(i=>`${i.done?'✓':'☐'} ${de(i.qty)} ${i.unit} ${i.name}${i.note?' – '+i.note:''}`)]:[]})];
+  await send(`${p.name} – ${title}\n${lines.join('\n')}`);
 }
 function exportData(){
   const a=document.createElement('a');
@@ -183,11 +254,12 @@ $('#file').onchange=async e=>{
     /* ids and enums end up in HTML attributes: regenerate / restrict them */
     d.parties.forEach(p=>{p.id=uid();p.budget=+p.budget||0;
       p.guests.forEach(g=>{g.id=uid();g.plus=parseInt(g.plus)||0;if(!['offen','zugesagt','abgesagt'].includes(g.status))g.status='offen'});
-      p.items.forEach(i=>{i.id=uid();i.qty=+i.qty||0;i.price=+i.price||0;i.done=!!i.done})});
+      p.items.forEach(i=>{i.id=uid();i.qty=+i.qty||0;i.price=+i.price||0;i.done=!!i.done;i.actual=i.actual==null?null:+i.actual||0});
+      p.tasks=Array.isArray(p.tasks)?p.tasks:[];p.tasks.forEach(t=>{t.id=uid();t.done=!!t.done})});
     data.parties=d.parties;current=null;save();render();
   }catch(err){alert('Diese Datei ist kein gültiges Partyplaner-Backup.')}
 };
-$('#add').onclick=()=>!current?editParty():tab==='guests'?editGuest():editItem();
+$('#add').onclick=()=>!current?editParty():({guests:editGuest,items:editItem,tasks:editTask})[tab]();
 $('#back').onclick=()=>{current=null;render();scrollTo(0,0)};
 $('#smaller').onclick=()=>{data.zoom=Math.max(80,data.zoom-10);save();zoom()};
 $('#bigger').onclick=()=>{data.zoom=Math.min(160,data.zoom+10);save();zoom()};
@@ -196,13 +268,15 @@ $('#main').onclick=e=>{
   const d=t.dataset,p=party();
   if(d.open){current=d.open;tab='guests';render();scrollTo(0,0)}
   else if(d.tab){tab=d.tab;render()}
-  else if(d.edit){tab==='guests'?editGuest(p.guests.find(g=>g.id===d.edit)):editItem(p.items.find(i=>i.id===d.edit))}
+  else if(d.edit){({guests:editGuest,items:editItem,tasks:editTask})[tab](p[tab].find(x=>x.id===d.edit))}
   else if(d.status){const g=p.guests.find(x=>x.id===d.status);g.status={offen:'zugesagt',zugesagt:'abgesagt',abgesagt:'offen'}[g.status];save();render()}
-  else if(d.done){p.items.find(x=>x.id===d.done).done=t.checked;save();render()}
+  else if(d.done){p[tab].find(x=>x.id===d.done).done=t.checked;save();render()}
   else if(d.act==='editParty')editParty(p);
   else if(d.act==='copyParty'){const c=structuredClone(p);Object.assign(c,{id:uid(),name:p.name+' (Kopie)',date:''});
-    c.guests.forEach(g=>g.status='offen');c.items.forEach(i=>i.done=false);data.parties.push(c);save();current=c.id;render();editParty(c)}
+    c.guests.forEach(g=>g.status='offen');c.items.forEach(i=>{i.done=false;i.actual=null});c.tasks.forEach(t=>t.done=false);data.parties.push(c);save();current=c.id;render();editParty(c)}
   else if(d.act==='share')share();
+  else if(d.act==='invite')invite();
+  else if(d.act==='suggest')suggest();
   else if(d.act==='export')exportData();
   else if(d.act==='import')$('#file').click();
 };
