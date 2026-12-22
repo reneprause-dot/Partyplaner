@@ -85,7 +85,7 @@ h1,h3{text-shadow:none}h3{color:var(--accent)}
 <dialog id="dlg"><form id="form"></form></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <script>
-const VERSION='1.4.0', KEY='partyplaner-v1';
+const VERSION='1.6.0', KEY='partyplaner-v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -95,6 +95,7 @@ const num=s=>{s=String(s).trim().replace(/\s|€/g,'');if(s.includes(','))s=s.re
 let data={parties:[],zoom:100};
 try{data={...data,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 let current=null, tab='guests';
+const TYPES=['Abendessen','Grillen','Kaffee & Kuchen','Snacks & Empfang'];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Speichern fehlgeschlagen. Bitte ein Backup exportieren.')}};
 const color=id=>'c'+[...id].reduce((a,c)=>a+c.charCodeAt(0),0)%5;
 /* Themen: Emoji, Name, 3 Verlaufsfarben (dunkel genug für weiße Schrift), heller Hintergrund */
@@ -140,6 +141,48 @@ const sumBy=(items,price)=>items.reduce((a,i)=>a+Math.round(i.qty*price(i)*100)/
 const party=()=>{const p=data.parties.find(p=>p.id===current);if(p)p.tasks??=[];return p};
 const total=items=>sumBy(items,eff);
 const persons=(g,status)=>g.filter(x=>!status||x.status===status).reduce((a,x)=>a+1+(x.plus||0),0);
+/* Alter: leer = erwachsen */
+const age=v=>{const t=String(v??'').trim(),n=Math.floor(Number(t));return t!==''&&n>=0&&n<=120?n:null};
+const ages=v=>(Array.isArray(v)?v:String(v??'').split(/[,;\s]+/)).map(age).filter(a=>a!==null);
+const group=a=>a===null||a>=18?0:a>=13?1:a>=4?2:3;
+function groups(guests){
+  const n=[0,0,0,0];
+  guests.filter(g=>g.status!=='abgesagt').forEach(g=>{const extra=ages(g.plusAges);n[group(age(g.age))]++;
+    for(let k=0;k<(g.plus||0);k++)n[group(extra[k]??null)]++});
+  return n;
+}
+/* Ernährung */
+const DIETS=['alles','vegetarisch','vegan'];
+const count=v=>Math.max(0,parseInt(v)||0);
+function diets(guests){
+  let veg=0,vegan=0;
+  guests.filter(g=>g.status!=='abgesagt').forEach(g=>{
+    const pv=Math.min(count(g.plusVeg),count(g.plus)),pn=Math.min(count(g.plusVegan),count(g.plus)-pv);
+    veg+=(g.diet==='vegetarisch')+pv;vegan+=(g.diet==='vegan')+pn});
+  return{veg,vegan};
+}
+function dietBox(guests){
+  const {veg,vegan}=diets(guests), al=guests.filter(g=>g.status!=='abgesagt'&&g.allergy);
+  if(!veg&&!vegan&&!al.length)return'';
+  return`<div class="card">${veg||vegan?`<div class="title">🥦 ${veg} vegetarisch · ${vegan} vegan</div>`:''}${al.map(g=>`<div class="note">⚠️ ${esc(g.name)}: ${esc(g.allergy)}</div>`).join('')}</div>`;
+}
+/* Gästestamm und Preisgedächtnis */
+const PERSON=['name','age','plus','plusAges','diet','plusVeg','plusVegan','allergy'];
+const low=s=>String(s).trim().toLowerCase();
+function remember(g){
+  const c=Object.fromEntries(PERSON.map(k=>[k,g[k]]));
+  const old=data.contacts.find(x=>low(x.name)===low(g.name));
+  old?Object.assign(old,c):data.contacts.push({id:uid(),...c});
+}
+function learn(i){
+  const paid=i.actual!=null&&i.actual>0, price=paid?i.actual:i.price, key='$'+low(i.name), old=data.prices[key];
+  if(price>0&&(paid||!old?.paid||old.unit!==i.unit))data.prices[key]={name:i.name,unit:i.unit,price,paid,cat:cat(i)};
+}
+const known=name=>data.prices['$'+low(name)];
+function initMemory(){
+  if(!Array.isArray(data.contacts)){data.contacts=[];data.parties.forEach(p=>p.guests.forEach(remember))}
+  if(!data.prices){data.prices={};data.parties.forEach(p=>p.items.forEach(learn))}
+}
 const date=d=>d?new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}):'';
 const meta=p=>[date(p.date),p.time&&p.time+' Uhr',p.place].filter(Boolean).join(' · ');
 const zoom=()=>document.documentElement.style.fontSize=data.zoom+'%';
@@ -157,23 +200,24 @@ function render(){
       <div class="title">${esc(x.name)}</div><div class="muted">${esc(meta(x))}</div>
       <div class="muted">${persons(x.guests,'zugesagt')} Zusagen · ${eur(total(x.items))}</div></div><span>›</span></div></div>`).join('')
       :'<div class="empty">Noch keine Party geplant.<br>Tippe auf „+ Neue Party“.</div>')
-      +`<div class="actions"><button data-act="export">Backup speichern</button><button data-act="import">Backup laden</button></div><div class="ver">Version ${VERSION}</div>`;
+      +`<div class="actions"><button data-act="contacts">👥 Gästestamm (${data.contacts.length})</button><button data-act="export">Backup speichern</button><button data-act="import">Backup laden</button></div><div class="ver">Version ${VERSION}</div>`;
     return;
   }
   const th=THEMES[themeOf(p)];
-  let h=`<div class="hero"><span aria-hidden="true">${th[0]}</span><span>${th[1]}</span></div><div class="card"><div class="muted">${esc(meta(p))||'Kein Termin eingetragen'}</div>${p.note?`<div class="note">${esc(p.note)}</div>`:''}
+  let h=`<div class="hero"><span aria-hidden="true">${th[0]}</span><span>${th[1]}</span></div><div class="card"><div class="muted">${esc(meta(p))||'Kein Termin eingetragen'}</div><div class="muted">${TYPES.includes(p.type)?p.type:TYPES[0]} · ${de(p.hours||5)} Std.</div>${p.note?`<div class="note">${esc(p.note)}</div>`:''}
   <div class="actions"><button class="chip" data-act="editParty">Party bearbeiten</button><button class="chip" data-act="copyParty">Als Vorlage kopieren</button><button class="chip" data-act="share">Liste teilen</button><button class="chip" data-act="invite">Einladung</button></div></div>
   <div class="tabs" role="tablist"><button role="tab" data-tab="guests" aria-selected="${tab==='guests'}">Gäste (${persons(p.guests)})</button><button role="tab" data-tab="items" aria-selected="${tab==='items'}">Einkauf (${p.items.length})</button><button role="tab" data-tab="tasks" aria-selected="${tab==='tasks'}">Aufgaben (${p.tasks.filter(t=>!t.done).length})</button></div>`;
   if(tab==='guests'){
     h+=`<div class="sum"><div>Zugesagt<b>${persons(p.guests,'zugesagt')}</b></div><div>Offen<b>${persons(p.guests,'offen')}</b></div><div>Abgesagt<b>${persons(p.guests,'abgesagt')}</b></div></div>`;
-    h+=p.guests.map(g=>`<div class="card ${color(g.id)}"><div class="row"><div class="grow" data-edit="${g.id}"><div class="title">${esc(g.name)}${g.plus?` +${g.plus}`:''}</div>${g.note?`<div class="note">${esc(g.note)}</div>`:''}</div>
+    h+=`<div class="actions"><button class="chip" data-act="pick">👥 Aus Gästestamm wählen</button></div>`+dietBox(p.guests);
+    h+=p.guests.map(g=>`<div class="card ${color(g.id)}"><div class="row"><div class="grow" data-edit="${g.id}"><div class="title">${esc(g.name)}${g.plus?` +${g.plus}`:''}</div>${age(g.age)!==null||ages(g.plusAges).length?`<div class="muted">${[age(g.age)!==null?age(g.age)+' Jahre':'',ages(g.plusAges).length?'Begleitung: '+ages(g.plusAges).join(', ')+' Jahre':''].filter(Boolean).join(' · ')}</div>`:''}${g.diet&&g.diet!=='alles'?`<div class="muted">🥦 ${esc(g.diet)}</div>`:''}${count(g.plusVeg)||count(g.plusVegan)?`<div class="muted">Begleitung: ${count(g.plusVeg)} vegetarisch, ${count(g.plusVegan)} vegan</div>`:''}${g.allergy?`<div class="note">⚠️ ${esc(g.allergy)}</div>`:''}${g.note?`<div class="note">${esc(g.note)}</div>`:''}</div>
       <button class="chip ${g.status}" data-status="${g.id}">${g.status}</button></div></div>`).join('')||'<div class="empty">Noch keine Gäste.</div>';
   }else if(tab==='items'){
     const all=total(p.items), plan=sumBy(p.items,i=>i.price), open=total(p.items.filter(i=>!i.done)), yes=persons(p.guests,'zugesagt');
     const bought=p.items.filter(i=>i.actual!=null&&i.price>0), diff=sumBy(bought,i=>i.actual)-sumBy(bought,i=>i.price);
     const tile=(l,v,c)=>`<div>${l}<b${c?` style="color:var(--${c})"`:''}>${v}</b></div>`;
     h+=`<div class="sum">${tile('Geplant',eur(plan))}${tile('Voraussichtlich',eur(all))}${tile('Noch offen',eur(open))}${tile('Abweichung',bought.length?(diff>0.004?'+':'')+eur(Math.abs(diff)<0.005?0:diff):'–',diff>0.004?'hot':'')}${tile('Pro Zusage',yes?eur(all/yes):'–')}${p.budget?tile(p.budget>=all?'Budget übrig':'Über Budget',eur(Math.abs(p.budget-all)),p.budget>=all?'ok':'hot'):''}</div>`;
-    h+=`<div class="actions"><button class="chip" data-act="suggest">Mengenvorschlag</button></div>`;
+    h+=`<div class="actions"><button class="chip" data-act="suggest">Mengenvorschlag</button></div>`+dietBox(p.guests);
     h+=CATS.map(c=>{const l=p.items.filter(i=>cat(i)===c).sort((a,b)=>a.done-b.done);if(!l.length)return'';
       return `<h3><span>${c}</span><span>${eur(total(l))}</span></h3>`+l.map(i=>`<div class="card ${color(i.id)} ${i.done?'done':''}"><div class="row"><input type="checkbox" data-done="${i.id}" ${i.done?'checked':''} aria-label="gekauft">
       <div class="grow" data-edit="${i.id}"><div class="title">${esc(i.name)}</div><div class="muted">${de(i.qty)} ${esc(i.unit)} × ${eur(eff(i))}${i.actual!=null?` (geplant ${eur(i.price)})`:''}</div>${i.note?`<div class="note">${esc(i.note)}</div>`:''}</div>
@@ -187,7 +231,7 @@ function render(){
 
 /* Dialog: fields = [name,label,type,value,attrs] */
 function ask(title,fields,onSave,onDelete){
-  const f=$('#form'), d=$('#dlg');
+  const f=$('#form'), d=$('#dlg');f.oninput=null;
   const one=([n,l,t,v,a=''])=>`<label>${l}${t==='area'?`<textarea name="${n}" rows="3">${esc(v)}</textarea>`
     :t==='select'?`<select name="${n}">${a.map(o=>{const [val,txt]=Array.isArray(o)?o:[o,o];return`<option value="${val}" ${val===v?'selected':''}>${txt}</option>`}).join('')}</select>`
     :`<input name="${n}" type="${t}" value="${esc(v)}" ${a}>`}</label>`;
@@ -206,9 +250,10 @@ function editParty(p){
     ['theme','Thema','select',p?.theme||'auto',[['auto','✨ Automatisch (Name/Datum)'],...Object.entries(THEMES).map(([k,t])=>[k,t[0]+' '+t[1]])]],
     [['date','Datum','date',p?.date||''],['time','Uhrzeit','time',p?.time||'']],
     ['place','Ort','text',p?.place||''],
+    [['type','Art der Party','select',p?.type||TYPES[0],TYPES],['hours','Dauer in Stunden','text',de(p?.hours||5),'inputmode="decimal"']],
     ['budget','Budget in € (optional)','text',p?.budget?de(p.budget):'','inputmode="decimal"'],
     ['note','Notizen (optional)','area',p?.note||'']
-  ],v=>{v.budget=num(v.budget);
+  ],v=>{v.budget=num(v.budget);v.hours=num(v.hours)||5;
     if(p)Object.assign(p,v);else{const n={id:uid(),...v,guests:[],items:[],tasks:[]};data.parties.push(n);current=n.id;tab='guests';scrollTo(0,0)}},
   p&&(()=>{data.parties=data.parties.filter(x=>x!==p);current=null}));
 }
@@ -216,9 +261,14 @@ function editGuest(g){
   const list=party().guests;
   ask(g?'Gast bearbeiten':'Neuer Gast',[
     ['name','Name','text',g?.name||'','required'],
-    [['plus','Begleitpersonen','number',g?.plus||0,'min="0" step="1" inputmode="numeric"'],['status','Status','select',g?.status||'offen',['offen','zugesagt','abgesagt']]],
+    [['age','Alter (optional)','number',age(g?.age)??'','min="0" max="120" step="1" inputmode="numeric" placeholder="erwachsen"'],['status','Status','select',g?.status||'offen',['offen','zugesagt','abgesagt']]],
+    ['plus','Begleitpersonen','number',g?.plus||0,'min="0" step="1" inputmode="numeric"'],
+    ['plusAges','Alter der Begleitpersonen, z. B. 38, 6 (leer = erwachsen)','text',ages(g?.plusAges).join(', ')],
+    ['diet','Ernährung','select',g?.diet||'alles',DIETS],
+    [['plusVeg','Begleitung vegetarisch','number',g?.plusVeg||0,'min="0" inputmode="numeric"'],['plusVegan','Begleitung vegan','number',g?.plusVegan||0,'min="0" inputmode="numeric"']],
+    ['allergy','Allergien / Unverträglichkeiten','text',g?.allergy||''],
     ['note','Notiz (optional)','area',g?.note||'']
-  ],v=>{v.plus=Math.max(0,parseInt(v.plus)||0);g?Object.assign(g,v):list.push({id:uid(),...v})},
+  ],v=>{v.age=age(v.age);v.plusAges=ages(v.plusAges);v.plus=Math.max(0,parseInt(v.plus)||0,v.plusAges.length);v.plusVeg=count(v.plusVeg);v.plusVegan=count(v.plusVegan);v.allergy=v.allergy.trim();g?Object.assign(g,v):list.push({id:uid(),...v});remember(v)},
   g&&(()=>list.splice(list.indexOf(g),1)));
 }
 function editItem(i){
@@ -229,8 +279,17 @@ function editItem(i){
     [['qty','Menge','text',i?de(i.qty):'1','inputmode="decimal"'],['unit','Einheit','select',i?.unit||'Stück',['Stück','Pack','Flasche','Kasten','Dose','Beutel','kg','g','l','ml']]],
     [['price','Geplant je Einheit €','text',i?.price?de(i.price):'','inputmode="decimal" placeholder="0,00"'],['actual','Bezahlt je Einheit €','text',i?.actual!=null?de(i.actual):'','inputmode="decimal" placeholder="nach Einkauf"']],
     ['note','Notiz (optional)','area',i?.note||'']
-  ],v=>{v.qty=num(v.qty);v.price=num(v.price);v.actual=v.actual.trim()?num(v.actual):null;i?Object.assign(i,v):list.push({id:uid(),done:false,...v})},
+  ],v=>{v.qty=num(v.qty);v.price=num(v.price);v.actual=v.actual.trim()?num(v.actual):null;i?Object.assign(i,v):list.push({id:uid(),done:false,...v});learn(v)},
   i&&(()=>list.splice(list.indexOf(i),1)));
+  const f=$('#form'), el=f.elements;
+  f.insertAdjacentHTML('beforeend',`<datalist id="articles">${Object.values(data.prices).map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist>`);
+  el.name.setAttribute('list','articles');el.name.autocomplete='off';
+  if(!i){
+    let auto='';
+    el.name.addEventListener('input',()=>{const k=known(el.name.value);
+      if(el.price.value!==auto)return; /* selbst eingetragene Preise bleiben */
+      auto=k?de(k.price):'';el.price.value=auto;if(k){el.unit.value=k.unit;el.cat.value=k.cat}});
+  }
 }
 function editTask(t){
   const p=party(), list=p.tasks;
@@ -242,24 +301,74 @@ function editTask(t){
   t&&(()=>list.splice(list.indexOf(t),1)));
   $('#form').insertAdjacentHTML('beforeend',`<datalist id="names">${p.guests.map(g=>`<option value="${esc(g.name)}">`).join('')}</datalist>`);
 }
-/* Richtwerte je Person für einen Abend */
-const RULES=[['Wasser & Softdrinks','Getränke',1,'l'],['Bier','Getränke',.8,'l'],['Wein & Sekt','Getränke',.25,'l'],
-  ['Hauptgericht / Grillgut','Essen',.25,'kg'],['Salate & Beilagen','Essen',.2,'kg'],['Brot','Essen',.1,'kg'],['Knabberzeug','Essen',.05,'kg'],
-  ['Eiswürfel','Sonstiges',.3,'kg'],['Becher','Sonstiges',3,'Stück'],['Servietten','Deko',3,'Stück']];
+/* Richtwerte je Person: [Erwachsene, 13–17, 4–12, 0–3]. time: wächst mit der Dauer (Basis 5 Std.). split: nach Ernährung aufteilen */
+const GROUPS=['Erwachsene (ab 18)','Jugendliche (13–17)','Kinder (4–12)','Kleinkinder (0–3)'];
+const R=(name,cat,unit,f,opt={})=>({name,cat,unit,f,...opt});
+const DRINK=[1,1.5,1,.5], FULL=[1,1,.5,.25];
+const scale=(x)=>FULL.map(v=>Math.round(v*x*1000)/1000);
+const BASE=[R('Eiswürfel','Sonstiges','kg',[.3,.3,.15,0],{time:1}),R('Becher','Sonstiges','Stück',[3,3,3,2]),R('Servietten','Deko','Stück',[3,3,3,3])];
+const evening=[R('Wasser & Softdrinks','Getränke','l',DRINK,{time:1}),R('Bier','Getränke','l',[.8,0,0,0],{time:1}),R('Wein & Sekt','Getränke','l',[.25,0,0,0],{time:1})];
+const meal=(name,x)=>[...evening,R(name,'Essen','kg',scale(x),{split:'meat'}),R('Vegetarisches Hauptgericht','Essen','kg',scale(x),{split:'veg'}),
+  R('Salate & Beilagen','Essen','kg',scale(.2)),R('Brot','Essen','kg',scale(.1)),R('Knabberzeug','Essen','kg',[.05,.05,.03,0],{time:1}),...BASE];
+const MENU={
+  'Abendessen':meal('Hauptgericht',.25),
+  'Grillen':meal('Grillgut',.35),
+  'Kaffee & Kuchen':[R('Kaffee & Tee','Getränke','l',[.5,.3,0,0]),R('Wasser & Softdrinks','Getränke','l',[.5,.75,.6,.3],{time:1}),R('Wein & Sekt','Getränke','l',[.1,0,0,0]),
+    R('Kuchen & Torte','Essen','kg',[.25,.25,.15,.08]),R('Sahne','Essen','kg',[.03,.03,.02,0]),...BASE.slice(1)],
+  'Snacks & Empfang':[...evening,R('Fingerfood','Essen','kg',scale(.3),{split:'meat'}),R('Vegetarisches Fingerfood','Essen','kg',scale(.3),{split:'veg'}),
+    R('Knabberzeug','Essen','kg',[.1,.1,.06,0],{time:1}),...BASE]
+};
+function amount(r,n,hours,vegShare){
+  let x=r.f.reduce((a,v,k)=>a+v*n[k],0);
+  if(r.time)x*=Math.min(2.4,Math.max(.2,hours/5));
+  if(r.split)x*=r.split==='veg'?vegShare:1-vegShare;
+  return(r.unit==='Stück'?Math.ceil(x-1e-9):Math.ceil(x*2-1e-9)/2)||0;
+}
 function suggest(){
-  const p=party(), f=$('#form'), d=$('#dlg'), yes=persons(p.guests,'zugesagt'), maybe=persons(p.guests,'offen');
-  const has=n=>p.items.some(i=>i.name.toLowerCase()===n.toLowerCase());
-  const amount=(r,n)=>Math.ceil(r[2]*n*2-1e-9)/2;
-  f.innerHTML=`<h2>Mengenvorschlag</h2><label>Personen<input name="n" type="number" min="1" inputmode="numeric" value="${yes+maybe||10}"></label>
-    <div class="muted">${yes} zugesagt, ${maybe} offen. Grobe Richtwerte für einen Abend, bitte anpassen.</div>
-    ${RULES.map((r,k)=>`<label class="check"><input type="checkbox" name="r" value="${k}" ${has(r[0])?'disabled':'checked'}><span>${r[0]}: <b data-k="${k}"></b>${has(r[0])?' (schon in der Liste)':''}</span></label>`).join('')}
+  const p=party(), f=$('#form'), d=$('#dlg'), {veg,vegan}=diets(p.guests);
+  let start=groups(p.guests);if(!start.some(x=>x))start=[10,0,0,0];
+  const find=r=>p.items.find(i=>low(i.name)===low(r.name));
+  const input=(n,l,v,a)=>`<label>${l}<input name="${n}" value="${v}" ${a}></label>`, numeric='type="number" min="0" inputmode="numeric"';
+  f.innerHTML=`<h2>Mengenvorschlag</h2>
+    <div class="two"><label>Art<select name="type">${TYPES.map(t=>`<option ${t===p.type?'selected':''}>${t}</option>`).join('')}</select></label>${input('hours','Stunden',de(p.hours||5),'inputmode="decimal"')}</div>
+    ${[0,2].map(k=>`<div class="two">${[k,k+1].map(j=>input('g'+j,GROUPS[j],start[j],numeric)).join('')}</div>`).join('')}
+    ${input('veg','davon vegetarisch oder vegan',veg+vegan,numeric)}
+    <div class="muted">Alkohol wird nur für Erwachsene gerechnet. ${vegan?`Davon ${vegan} vegan, bitte beim Einkauf beachten. `:''}Grobe Richtwerte, bitte anpassen.</div>
+    <div id="rules"></div>
     <div class="dlgbtn"><button type="button" id="cancel">Abbrechen</button><button class="primary">Übernehmen</button></div>`;
-  const n=()=>Math.max(0,parseInt(f.elements.n.value)||0);
-  const upd=()=>f.querySelectorAll('[data-k]').forEach(b=>{const r=RULES[b.dataset.k];b.textContent=de(amount(r,n()))+' '+r[3]});
-  f.elements.n.oninput=upd;upd();
+  const el=f.elements, n=()=>[0,1,2,3].map(j=>count(el['g'+j].value)), hours=()=>num(el.hours.value)||5;
+  const share=()=>{const all=n().reduce((a,b)=>a+b,0);return all?Math.min(1,count(el.veg.value)/all):0};
+  const picked={};
+  const upd=()=>{$('#rules').innerHTML=MENU[el.type.value].map(r=>{const x=amount(r,n(),hours(),share()),old=find(r),off=!x||(old&&old.unit!==r.unit);
+    if(!x&&!old&&r.split)return'';
+    return`<label class="check"><input type="checkbox" name="r" value="${r.name}" ${off?'disabled':(picked[r.name]??!old)?'checked':''}><span>${r.name}: <b>${de(x)} ${r.unit}</b>${old?` <span class="muted">(in Liste: ${de(old.qty)} ${esc(old.unit)}, anhaken zum Anpassen)</span>`:''}</span></label>`}).join('')};
+  f.oninput=e=>{if(e.target.name==='r')picked[e.target.value]=e.target.checked;else upd()};upd();
   $('#cancel').onclick=()=>d.close();
-  f.onsubmit=e=>{e.preventDefault();if(!n())return;
-    f.querySelectorAll('[name=r]:checked').forEach(c=>{const r=RULES[c.value];p.items.push({id:uid(),done:false,name:r[0],cat:r[1],qty:amount(r,n()),unit:r[3],price:0,actual:null,note:''})});
+  f.onsubmit=e=>{e.preventDefault();
+    p.type=el.type.value;p.hours=hours();
+    f.querySelectorAll('[name=r]:checked:not(:disabled)').forEach(c=>{const r=MENU[p.type].find(x=>x.name===c.value),qty=amount(r,n(),hours(),share()),old=find(r),k=known(r.name);
+      if(old)old.qty=qty;else p.items.push({id:uid(),done:false,name:r.name,cat:r.cat,qty,unit:r.unit,price:k&&k.unit===r.unit?k.price:0,actual:null,note:''})});
+    d.close();save();render()};
+  d.showModal();
+}
+/* Gäste aus dem Stamm übernehmen bzw. Stamm pflegen */
+function contacts(pick){
+  const p=pick?party():null, f=$('#form'), d=$('#dlg');f.oninput=null;
+  const sorted=[...data.contacts].sort((a,b)=>a.name.localeCompare(b.name,'de'));
+  const list=pick?sorted.filter(c=>!p.guests.some(g=>low(g.name)===low(c.name))):sorted;
+  const info=c=>[c.plus?'+'+count(c.plus):'',age(c.age)!==null?age(c.age)+' J.':'',c.diet&&c.diet!=='alles'?esc(c.diet):'',c.allergy?'⚠️ '+esc(c.allergy):''].filter(Boolean).join(' · ');
+  f.innerHTML=`<h2>${pick?'Gäste auswählen':'Gästestamm'}</h2>${list.map(c=>pick
+    ?`<label class="check"><input type="checkbox" name="c" value="${c.id}"><span>${esc(c.name)} <span class="muted">${info(c)}</span></span></label>`
+    :`<div class="row card"><div class="grow"><div class="title">${esc(c.name)}</div><div class="muted">${info(c)}</div></div><button type="button" class="chip danger" data-del="${c.id}" aria-label="Löschen">✕</button></div>`).join('')
+    ||`<div class="empty">${pick?'Keine weiteren Gäste im Stamm.':'Noch leer. Jeder gespeicherte Gast landet automatisch hier.'}</div>`}
+    <div class="dlgbtn"><button type="button" id="cancel">${pick?'Abbrechen':'Schließen'}</button>${pick&&list.length?'<button class="primary">Hinzufügen</button>':''}</div>`;
+  $('#cancel').onclick=()=>d.close();
+  f.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+    if(!confirm('Aus dem Gästestamm löschen? Gästelisten bleiben unverändert.'))return;
+    data.contacts=data.contacts.filter(c=>c.id!==b.dataset.del);save();render();d.close();contacts(false)});
+  f.onsubmit=e=>{e.preventDefault();
+    f.querySelectorAll('[name=c]:checked').forEach(x=>{const c=data.contacts.find(y=>y.id===x.value);
+      p.guests.push({...structuredClone(c),id:uid(),status:'offen',note:''})});
     d.close();save();render()};
   d.showModal();
 }
@@ -267,7 +376,7 @@ async function send(text){
   try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);alert('In die Zwischenablage kopiert.')}}catch(e){}
 }
 function invite(){
-  const p=party(), f=$('#form'), d=$('#dlg');
+  const p=party(), f=$('#form'), d=$('#dlg');f.oninput=null;
   const text=[THEMES[themeOf(p)][0]+' Einladung: '+p.name,'',p.date&&'📅 '+date(p.date),p.time&&'🕒 '+p.time+' Uhr',p.place&&'📍 '+p.place,' ','Ich freue mich, wenn du dabei bist! Bitte gib mir kurz Bescheid.'].filter((x,k)=>k===1||x).join('\n');
   f.innerHTML=`<h2>Einladung</h2><label>Text (vor dem Teilen anpassbar)<textarea name="t" rows="10">${esc(text)}</textarea></label>
     <div class="dlgbtn"><button type="button" id="cancel">Abbrechen</button><button class="primary">Teilen</button></div>`;
@@ -287,6 +396,7 @@ function exportData(){
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
   a.download='partyplaner-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
+function cleanPerson(g){g.name=String(g.name);g.plus=count(g.plus);g.age=age(g.age);g.plusAges=ages(g.plusAges);if(!DIETS.includes(g.diet))g.diet='alles';g.plusVeg=count(g.plusVeg);g.plusVegan=count(g.plusVegan);g.allergy=String(g.allergy||'')}
 $('#file').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
   try{
@@ -296,10 +406,14 @@ $('#file').onchange=async e=>{
     if(!confirm('Alle aktuellen Partys durch das Backup ersetzen?'))return;
     /* ids and enums end up in HTML attributes: regenerate / restrict them */
     d.parties.forEach(p=>{p.id=uid();p.budget=+p.budget||0;
-      p.guests.forEach(g=>{g.id=uid();g.plus=parseInt(g.plus)||0;if(!['offen','zugesagt','abgesagt'].includes(g.status))g.status='offen'});
+      p.guests.forEach(g=>{g.id=uid();g.plus=parseInt(g.plus)||0;g.age=age(g.age);g.plusAges=ages(g.plusAges);if(!['offen','zugesagt','abgesagt'].includes(g.status))g.status='offen'});
       p.items.forEach(i=>{i.id=uid();i.qty=+i.qty||0;i.price=+i.price||0;i.done=!!i.done;i.actual=i.actual==null?null:+i.actual||0});
       p.tasks=Array.isArray(p.tasks)?p.tasks:[];p.tasks.forEach(t=>{t.id=uid();t.done=!!t.done})});
-    data.parties=d.parties;current=null;save();render();
+    d.parties.forEach(p=>{p.hours=+p.hours||5;if(!TYPES.includes(p.type))p.type=TYPES[0];p.guests.forEach(cleanPerson)});
+    data.parties=d.parties;current=null;
+    data.contacts=Array.isArray(d.contacts)?d.contacts.filter(c=>c&&c.name).map(c=>{c.id=uid();cleanPerson(c);return c}):undefined;
+    data.prices=undefined;initMemory();
+    Object.values(d.prices||{}).forEach(x=>{if(x&&x.name&&+x.price>0)data.prices['$'+low(x.name)]={name:String(x.name),unit:String(x.unit),price:+x.price,paid:!!x.paid,cat:cat(x)}});save();render();
   }catch(err){alert('Diese Datei ist kein gültiges Partyplaner-Backup.')}
 };
 $('#add').onclick=()=>!current?editParty():({guests:editGuest,items:editItem,tasks:editTask})[tab]();
@@ -320,9 +434,12 @@ $('#main').onclick=e=>{
   else if(d.act==='share')share();
   else if(d.act==='invite')invite();
   else if(d.act==='suggest')suggest();
+  else if(d.act==='pick')contacts(true);
+  else if(d.act==='contacts')contacts(false);
   else if(d.act==='export')exportData();
   else if(d.act==='import')$('#file').click();
 };
+initMemory();save();
 render();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});
