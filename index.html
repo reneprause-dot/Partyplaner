@@ -11,7 +11,7 @@
 <title>Partyplaner</title>
 <style>
 :root{--bg:#f6f3fa;--card:#fff;--text:#21182e;--muted:#6d6379;--line:#e3ddea;--accent:#4b2a7b;--on:#fff;--hot:#d9366f;--ok:#177a4b}
-@media (prefers-color-scheme:dark){:root{--bg:#15111c;--card:#201a2a;--text:#f0ecf5;--muted:#a69db3;--line:#362e43;--accent:#b594e8;--on:#1b1029;--hot:#ff6b9c;--ok:#5fd39a}}
+:root{color-scheme:light}
 *{box-sizing:border-box}
 html{font-size:100%;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:1rem/1.45 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
@@ -53,7 +53,6 @@ label input,label select,label textarea{display:block;width:100%;margin-top:.2re
 .dlgbtn .danger{margin-right:auto}
 /* Farben */
 :root{--bg:#fff6fb;--line:#f0d9ee;--accent:#7b2ff7;--on:#fff;--hot:#c4155f;--ok:#087a53;--grad:linear-gradient(120deg,#7b2ff7,#d6247f 60%,#d9480f)}
-@media (prefers-color-scheme:dark){:root{--bg:#1a1026;--card:#261a36;--line:#46315f;--accent:#c39bff;--on:#1b1029;--hot:#ff7aad;--ok:#4fe0a6;--grad:linear-gradient(120deg,#5b21b6,#a21c62 60%,#a83a0c)}}
 header{background:var(--grad);border:0;color:#fff}
 header button{background:#fff3;border-color:#fff6;color:#fff;font-weight:600}
 button.primary,.tabs button[aria-selected=true]{background:var(--grad);border:0;color:#fff}
@@ -67,6 +66,11 @@ button.primary,.tabs button[aria-selected=true]{background:var(--grad);border:0;
 h3{display:flex;justify-content:space-between;gap:.5rem;font-size:1rem;margin:1rem .2rem .4rem}
 .sum div:nth-child(5){--c:#2f7df6}.sum div:nth-child(6){--c:#8b3cf7}
 .check{display:flex;gap:.6rem;align-items:center;color:var(--text);font-size:1rem}
+.card,.sum div,.tabs button{box-shadow:0 2px 8px #0000000f}
+h1,h3{text-shadow:none}h3{color:var(--accent)}
+.badge{font-size:1.9rem;line-height:1.2;flex:none}
+.hero{background:var(--grad);color:#fff;border-radius:1rem;padding:.8rem 1rem;margin-bottom:.6rem;display:flex;gap:.8rem;align-items:center;font-weight:600}
+.hero span:first-child{font-size:2.6rem}
 </style>
 </head>
 <body>
@@ -81,7 +85,7 @@ h3{display:flex;justify-content:space-between;gap:.5rem;font-size:1rem;margin:1r
 <dialog id="dlg"><form id="form"></form></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <script>
-const VERSION='1.2.0', KEY='partyplaner-v1';
+const VERSION='1.3.0', KEY='partyplaner-v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -93,6 +97,42 @@ try{data={...data,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 let current=null, tab='guests';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Speichern fehlgeschlagen. Bitte ein Backup exportieren.')}};
 const color=id=>'c'+[...id].reduce((a,c)=>a+c.charCodeAt(0),0)%5;
+/* Themen: Emoji, Name, 3 Verlaufsfarben (dunkel genug für weiße Schrift), heller Hintergrund */
+const THEMES={
+  bunt:['🎉','Bunte Party','#7b2ff7','#d6247f','#c2410c','#fff5fb'],
+  geburtstag:['🎂','Geburtstag','#7b1fa2','#d81b60','#c2410c','#fff3f8'],
+  karneval:['🎭','Karneval','#c2185b','#6a1fd0','#1565c0','#fff8e1'],
+  ostern:['🐣','Ostern','#2e7d32','#00798a','#8e24aa','#f4fce8'],
+  fruehling:['🌷','Frühling','#ad1457','#6d4bc4','#2e7d32','#fff4f7'],
+  sommer:['🌞','Sommer & Grillen','#00796b','#0277bd','#c2410c','#effbff'],
+  herbst:['🍂','Herbst','#8d3c0c','#b45309','#6d4c41','#fff7e8'],
+  halloween:['🎃','Halloween','#c2410c','#6a1b9a','#33203f','#fff3e6'],
+  weihnachten:['🎄','Weihnachten','#b71c1c','#c62828','#1b6e2a','#fff6f4'],
+  silvester:['🎆','Silvester','#1a237e','#512da8','#ad1457','#f3f4ff']
+};
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,
+  l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),x=h+l-7*m+114;return Date.UTC(y,Math.floor(x/31)-1,x%31+1)}
+function season(day){
+  const [y,m,d]=day.split('-').map(Number), diff=Math.round((Date.UTC(y,m-1,d)-easter(y))/864e5);
+  if((m===12&&d===31)||(m===1&&d===1))return'silvester';
+  if(diff>=-52&&diff<=-46)return'karneval';
+  if(diff>=-14&&diff<=1)return'ostern';
+  if(m===12)return'weihnachten';
+  if(m===10&&d>=20)return'halloween';
+  return m>=3&&m<=5?'fruehling':m>=6&&m<=8?'sommer':m>=9&&m<=11?'herbst':'bunt';
+}
+const WORDS=[['geburtstag','geburtstag|birthday'],['karneval','karneval|fasching'],['ostern','oster'],['weihnachten','weihnacht|advent|nikolaus|xmas'],['silvester','silvester|neujahr'],['halloween','halloween'],['sommer','grill|sommer|garten']];
+const today=()=>new Date().toLocaleDateString('sv-SE');
+const themeOf=p=>!p?season(today()):Object.hasOwn(THEMES,p.theme)?p.theme
+  :WORDS.find(w=>new RegExp(w[1],'i').test(p.name))?.[0]||(p.date?season(p.date):'bunt');
+function paint(key){
+  const [icon,,a,b,c,bg]=THEMES[key], r=document.documentElement.style;
+  r.setProperty('--grad',`linear-gradient(120deg,${a},${b} 60%,${c})`);r.setProperty('--accent',a);r.setProperty('--bg',bg);
+  const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><g font-size='30' opacity='.16'><text x='14' y='44'>${icon}</text><text x='94' y='124'>${icon}</text></g></svg>`;
+  document.body.style.background=`${bg} url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  $('header').style.background='var(--grad)';
+  $('meta[name=theme-color]').content=a;
+}
 const CATS=['Getränke','Essen','Deko','Sonstiges'];
 const cat=i=>CATS.includes(i.cat)?i.cat:'Sonstiges';
 const eff=i=>i.actual??i.price;
@@ -107,19 +147,21 @@ const zoom=()=>document.documentElement.style.fontSize=data.zoom+'%';
 function render(){
   zoom();
   const p=party(), m=$('#main');
+  paint(themeOf(p));
   $('#back').hidden=!p;
   $('#head').textContent=p?p.name:'Partyplaner';
   $('#add').textContent=!p?'+ Neue Party':{guests:'+ Gast',items:'+ Artikel',tasks:'+ Aufgabe'}[tab];
   if(!p){
     const list=[...data.parties].sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
-    m.innerHTML=(list.length?list.map(x=>`<div class="card ${color(x.id)}"><div class="row"><div class="grow" data-open="${x.id}">
+    m.innerHTML=(list.length?list.map(x=>`<div class="card ${color(x.id)}"><div class="row"><span class="badge" aria-hidden="true">${THEMES[themeOf(x)][0]}</span><div class="grow" data-open="${x.id}">
       <div class="title">${esc(x.name)}</div><div class="muted">${esc(meta(x))}</div>
       <div class="muted">${persons(x.guests,'zugesagt')} Zusagen · ${eur(total(x.items))}</div></div><span>›</span></div></div>`).join('')
       :'<div class="empty">Noch keine Party geplant.<br>Tippe auf „+ Neue Party“.</div>')
       +`<div class="actions"><button data-act="export">Backup speichern</button><button data-act="import">Backup laden</button></div><div class="ver">Version ${VERSION}</div>`;
     return;
   }
-  let h=`<div class="card"><div class="muted">${esc(meta(p))||'Kein Termin eingetragen'}</div>${p.note?`<div class="note">${esc(p.note)}</div>`:''}
+  const th=THEMES[themeOf(p)];
+  let h=`<div class="hero"><span aria-hidden="true">${th[0]}</span><span>${th[1]}</span></div><div class="card"><div class="muted">${esc(meta(p))||'Kein Termin eingetragen'}</div>${p.note?`<div class="note">${esc(p.note)}</div>`:''}
   <div class="actions"><button class="chip" data-act="editParty">Party bearbeiten</button><button class="chip" data-act="copyParty">Als Vorlage kopieren</button><button class="chip" data-act="share">Liste teilen</button><button class="chip" data-act="invite">Einladung</button></div></div>
   <div class="tabs" role="tablist"><button role="tab" data-tab="guests" aria-selected="${tab==='guests'}">Gäste (${persons(p.guests)})</button><button role="tab" data-tab="items" aria-selected="${tab==='items'}">Einkauf (${p.items.length})</button><button role="tab" data-tab="tasks" aria-selected="${tab==='tasks'}">Aufgaben (${p.tasks.filter(t=>!t.done).length})</button></div>`;
   if(tab==='guests'){
@@ -147,7 +189,7 @@ function render(){
 function ask(title,fields,onSave,onDelete){
   const f=$('#form'), d=$('#dlg');
   const one=([n,l,t,v,a=''])=>`<label>${l}${t==='area'?`<textarea name="${n}" rows="3">${esc(v)}</textarea>`
-    :t==='select'?`<select name="${n}">${a.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`
+    :t==='select'?`<select name="${n}">${a.map(o=>{const [val,txt]=Array.isArray(o)?o:[o,o];return`<option value="${val}" ${val===v?'selected':''}>${txt}</option>`}).join('')}</select>`
     :`<input name="${n}" type="${t}" value="${esc(v)}" ${a}>`}</label>`;
   f.innerHTML=`<h2>${title}</h2>${fields.map(x=>Array.isArray(x[0])?`<div class="two">${x.map(one).join('')}</div>`:one(x)).join('')}
     <div class="dlgbtn">${onDelete?'<button type="button" class="danger" id="del">Löschen</button>':''}<button type="button" id="cancel">Abbrechen</button><button class="primary">Speichern</button></div>`;
@@ -161,6 +203,7 @@ function ask(title,fields,onSave,onDelete){
 function editParty(p){
   ask(p?'Party bearbeiten':'Neue Party',[
     ['name','Name der Party','text',p?.name||'','required'],
+    ['theme','Thema','select',p?.theme||'auto',[['auto','✨ Automatisch (Name/Datum)'],...Object.entries(THEMES).map(([k,t])=>[k,t[0]+' '+t[1]])]],
     [['date','Datum','date',p?.date||''],['time','Uhrzeit','time',p?.time||'']],
     ['place','Ort','text',p?.place||''],
     ['budget','Budget in € (optional)','text',p?.budget?de(p.budget):'','inputmode="decimal"'],
@@ -225,7 +268,7 @@ async function send(text){
 }
 function invite(){
   const p=party(), f=$('#form'), d=$('#dlg');
-  const text=['🎉 Einladung: '+p.name,'',p.date&&'📅 '+date(p.date),p.time&&'🕒 '+p.time+' Uhr',p.place&&'📍 '+p.place,' ','Ich freue mich, wenn du dabei bist! Bitte gib mir kurz Bescheid.'].filter((x,k)=>k===1||x).join('\n');
+  const text=[THEMES[themeOf(p)][0]+' Einladung: '+p.name,'',p.date&&'📅 '+date(p.date),p.time&&'🕒 '+p.time+' Uhr',p.place&&'📍 '+p.place,' ','Ich freue mich, wenn du dabei bist! Bitte gib mir kurz Bescheid.'].filter((x,k)=>k===1||x).join('\n');
   f.innerHTML=`<h2>Einladung</h2><label>Text (vor dem Teilen anpassbar)<textarea name="t" rows="10">${esc(text)}</textarea></label>
     <div class="dlgbtn"><button type="button" id="cancel">Abbrechen</button><button class="primary">Teilen</button></div>`;
   $('#cancel').onclick=()=>d.close();
